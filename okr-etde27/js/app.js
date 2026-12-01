@@ -11,7 +11,7 @@ let modalEditId = null;
 
 // ── ROUTER ───────────────────────────────────────────────────
 // v2.3: vistas fusionadas. Las vistas con varias secciones usan pestañas (viewTab).
-const viewTab = { prioridades: 'alertas', tareas: 'tareas', snapshots: 'snapshots', config: 'parametros' };
+const viewTab = { prioridades: 'alertas', tareas: 'tareas', snapshots: 'snapshots', config: 'parametros', miPanel: 'indicadores' };
 
 // Rutas antiguas → vista + pestaña actuales (no rompe enlaces ni llamadas previas)
 const VIEW_ALIASES = {
@@ -19,9 +19,13 @@ const VIEW_ALIASES = {
   calendario:  ['prioridades', 'calendario'],
   decisiones:  ['tareas', 'decisiones'],
   comparar:    ['snapshots', 'comparar'],
-  config_metodologia: ['config', 'metodologia'],
+  config_metodologia: ['config', 'parametros'],
   informe:     ['comite', null],
-  evolucion:   ['indicadores', null]
+  evolucion:   ['indicadores', null],
+  actualizar:  ['indicadores', null],
+  snapshots:   ['dashboard', null],
+  admin:       ['config', 'usuarios'],
+  metodologia: ['dashboard', null]
 };
 
 function navigate(view, tab) {
@@ -44,7 +48,7 @@ function navigate(view, tab) {
   destroyAllCharts();
 
   // Vistas restringidas a admin — redirigir a responsables
-  const ADMIN_ONLY_VIEWS = ['actualizar', 'snapshots', 'config', 'admin'];
+  const ADMIN_ONLY_VIEWS = ['config'];
   if (ADMIN_ONLY_VIEWS.includes(view) && getSession()?.rol === 'responsable') {
     navigate('dashboard');
     return;
@@ -160,6 +164,8 @@ function indCard(ind, colorAccent = null) {
       <span class="ind-meta-item">🔄 ${ind.per}</span>
       <span class="ind-meta-sep">·</span>
       <span class="ind-meta-item">📌 ${ind.fuente}</span>
+      <span class="ind-meta-sep">·</span>
+      <span class="ind-meta-item" title="${INE_SERIES[ind.id] ? 'Actualización automática desde fuente pública (INE)' : 'Actualización manual'}">${INE_SERIES[ind.id] ? '📊 Auto' : '✍ Manual'}</span>
     </div>
     ${ind.obs ? `<div class="ind-obs">${ind.obs}</div>` : ''}
     <div class="ind-actions">
@@ -1121,7 +1127,6 @@ const FICHA_TABS = [
   ['situacion',   'Situación'],
   ['historico',   'Histórico'],
   ['seguimiento', 'Seguimiento'],
-  ['evidencias',  'Evidencias'],
   ['actualizar',  'Actualizar']
 ];
 
@@ -1174,7 +1179,8 @@ function fichaMetrics(i) {
 
 function fichaHTML(i) {
   const st = getStatus(i);
-  const counts = { historico: getHistory2(i.id).length, seguimiento: getComments(i.id).length, evidencias: getEvidences(i.id).length };
+  const evidCount = getEvidences(i.id).length;
+  const counts = { historico: getHistory2(i.id).length, seguimiento: getComments(i.id).length, actualizar: evidCount || null };
   return `
     <div class="ficha-title">
       <div class="ficha-name">${i.nombre}</div>
@@ -1191,7 +1197,6 @@ function fichaHTML(i) {
     <div class="ficha-panel" data-panel="situacion">${fichaSituacion(i)}</div>
     <div class="ficha-panel" data-panel="historico">${fichaHistorico(i)}</div>
     <div class="ficha-panel" data-panel="seguimiento">${fichaSeguimiento(i)}</div>
-    <div class="ficha-panel" data-panel="evidencias">${fichaEvidencias(i)}</div>
     ${canEditIndicador(i.id) ? `<div class="ficha-panel" data-panel="actualizar">${fichaActualizar(i)}</div>` : ''}`;
 }
 
@@ -1208,7 +1213,8 @@ function fichaSituacion(i) {
     ['Unidad', i.unidad],
     ['Fuente', i.fuente || '<span style="color:var(--crit)">Sin fuente</span>'],
     ['Periodicidad', i.per],
-    ['Tipo de cálculo', tipo]
+    ['Método de cálculo', tipo],
+    ['Actualización', INE_SERIES[i.id] ? '📊 Automática (API pública INE)' : '✍ Manual']
   ];
 
   let brechaTxt, brechaSub;
@@ -1497,6 +1503,10 @@ function fichaActualizar(i) {
       <label class="form-label">Observaciones del indicador</label>
       <textarea class="form-input" id="m-obs">${esc(i.obs || '')}</textarea>
     </div>
+    <div class="ficha-block" style="margin-top:1.5rem;border-top:1px solid var(--border);padding-top:1.5rem">
+      <div class="ficha-block-hd">📎 Evidencias y fuentes documentales</div>
+      ${fichaEvidencias(i)}
+    </div>
     <div class="ficha-actions-row">
       <button class="btn btn-ghost btn-sm" onclick="exportFichaTxt('${i.id}')">⬇ Exportar ficha (.txt)</button>
       ${i._mod ? `<button class="btn btn-danger btn-sm" onclick="if(confirm('¿Restaurar el valor original de este indicador?')){resetOne('${i.id}');fichaState.dirty=false;closeModal();navigate(currentView)}">↺ Restaurar original</button>` : ''}
@@ -1652,7 +1662,6 @@ function searchKeyNav(e) {
 }
 
 document.addEventListener('keydown', e => {
-  if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); openSearch(); return; }
   if (e.key === 'Escape') {
     if (isSearchOpen()) { closeSearch(); return; }
     if (isModalOpen()) { closeModal(); return; }
@@ -2487,24 +2496,119 @@ function deleteSavedFilter(id) {
 // ═══ F14 · CONFIGURACIÓN ═════════════════════════════════════
 // v2.3: pestañas Parámetros · Datos y copias · Auditoría · Metodología.
 // «Datos y copias» es el único lugar de exportación e importación de la herramienta.
-function renderConfig() {
+function renderConfig(tab) {
+  if (tab) viewTab.config = tab;
   const el = document.getElementById('v-config-inner');
   if (!el) return;
   const audit = loadAudit();
   const tabs = viewTabsHTML('config', [
     ['parametros', 'Parámetros'],
-    ['datos', 'Datos y copias'],
-    ['auditoria', 'Auditoría', audit.length],
-    ['metodologia', 'Metodología']
+    ['alertas',    'Alertas'],
+    ['usuarios',   'Usuarios'],
+    ['datos',      'Datos y copias'],
+    ['auditoria',  'Auditoría', audit.length],
   ]);
   let body = '';
   switch (viewTab.config) {
-    case 'datos':       body = configDatosHTML(); break;
-    case 'auditoria':   body = configAuditoriaHTML(audit); break;
-    case 'metodologia': body = document.getElementById('tpl-metodologia')?.innerHTML || ''; break;
-    default:            body = configParametrosHTML();
+    case 'alertas':   body = renderNotificacionesPrevistas(); break;
+    case 'usuarios':  body = renderAdminUsersHTML(); break;
+    case 'datos':     body = configDatosHTML(); break;
+    case 'auditoria': body = configAuditoriaHTML(audit); break;
+    default:          body = configParametrosHTML();
   }
   el.innerHTML = `<div class="section-gap">${tabs}${body}</div>`;
+}
+
+function renderAdminUsersHTML() {
+  if (!isAdmin()) return '<p style="color:var(--muted)">Acceso restringido a administradores.</p>';
+  const todosUsuarios = getAllUsers();
+  const sessionEmail = getSession()?.email || '';
+  const filas = todosUsuarios.map(u => {
+    const rolBadge = u.rol === 'admin'
+      ? `<span class="badge badge-updated">Admin</span>`
+      : `<span class="badge badge-achieved">Responsable</span>`;
+    const inds = u.indicadores.length ? u.indicadores.join(', ') : '—';
+    const esSesionActual = u.email === sessionEmail;
+    const deleteBtn = esSesionActual
+      ? `<span style="font-size:.72rem;color:var(--muted)" title="No puedes eliminar tu propia cuenta">—</span>`
+      : `<button onclick="eliminarUsuario('${u.email}','${u.nombre.replace(/'/g,"\\'")}','${USUARIOS.some(x=>x.email===u.email)?'base':'extra'}')"
+           style="background:none;border:1px solid #DC2626;border-radius:5px;cursor:pointer;color:#DC2626;font-size:.75rem;padding:3px 8px;white-space:nowrap"
+           title="Eliminar usuario">🗑 Eliminar</button>`;
+    return `<tr>
+      <td><strong>${u.nombre}</strong><div style="font-size:.75rem;color:var(--muted)">${u.email}</div></td>
+      <td>${rolBadge}</td>
+      <td style="font-size:.8rem">${inds}</td>
+      <td style="font-size:.8rem;color:var(--muted)">PIN: <strong>${u.pin}</strong></td>
+      <td style="text-align:center">${deleteBtn}</td>
+    </tr>`;
+  });
+  const patActual = ghGetPat();
+  const patEstado = patActual
+    ? `<span style="color:#059669;font-weight:600">✅ Token configurado</span>`
+    : `<span style="color:#DC2626;font-weight:600">⚠️ Token no configurado — el envío manual de recordatorios no funcionará</span>`;
+  return `
+    <div style="background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:16px 20px;margin-bottom:20px;display:flex;align-items:center;gap:16px;flex-wrap:wrap">
+      <div style="flex:1;min-width:200px">
+        <div style="font-weight:600;margin-bottom:4px">🔑 Token de GitHub (PAT)</div>
+        <div style="font-size:.82rem">${patEstado}</div>
+        <div style="font-size:.75rem;color:var(--muted);margin-top:2px">Necesario para enviar recordatorios manuales y sincronizar datos con GitHub.</div>
+      </div>
+      <button class="btn btn-primary btn-sm" onclick="openPATModal()" style="white-space:nowrap">
+        ${patActual ? '🔄 Actualizar token' : '🔑 Introducir token'}
+      </button>
+      ${patActual ? `<button class="btn btn-sm" onclick="ghClearPat();navigate('config','usuarios')" style="color:#DC2626;border-color:#DC2626;white-space:nowrap">🗑 Borrar token</button>` : ''}
+    </div>
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:10px">
+      <p style="color:var(--muted);font-size:.85rem;margin:0">
+        Para modificar usuarios del sistema, edita el array <code>USUARIOS</code> en <code>js/data.js</code> y sube al repositorio.
+      </p>
+      <button class="btn btn-sm" onclick="restablecerUsuarios()" style="color:#DC2626;border-color:#DC2626;white-space:nowrap">↺ Restablecer usuarios</button>
+    </div>
+    <table class="data-table">
+      <thead><tr><th>Usuario</th><th>Rol</th><th>Indicadores</th><th>Acceso</th><th></th></tr></thead>
+      <tbody>${filas.join('')}</tbody>
+    </table>
+    <div style="margin-top:24px;border-top:1px solid var(--border);padding-top:20px">
+      <h4 style="margin:0 0 14px;font-size:.95rem">➕ Añadir usuario</h4>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:600px">
+        <div>
+          <label style="font-size:.75rem;color:var(--muted);display:block;margin-bottom:3px">Nombre completo *</label>
+          <input id="nu-nombre" type="text" placeholder="Ej: María López"
+            style="width:100%;box-sizing:border-box;padding:7px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg2);color:var(--fg);font-size:.85rem">
+        </div>
+        <div>
+          <label style="font-size:.75rem;color:var(--muted);display:block;margin-bottom:3px">Email *</label>
+          <input id="nu-email" type="email" placeholder="maria.lopez@juntaex.es"
+            style="width:100%;box-sizing:border-box;padding:7px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg2);color:var(--fg);font-size:.85rem">
+        </div>
+        <div>
+          <label style="font-size:.75rem;color:var(--muted);display:block;margin-bottom:3px">PIN de acceso *</label>
+          <input id="nu-pin" type="text" placeholder="Ej: ETDE27ML"
+            style="width:100%;box-sizing:border-box;padding:7px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg2);color:var(--fg);font-size:.85rem;text-transform:uppercase"
+            oninput="this.value=this.value.toUpperCase()">
+        </div>
+        <div>
+          <label style="font-size:.75rem;color:var(--muted);display:block;margin-bottom:3px">Indicadores asignados</label>
+          <input id="nu-inds" type="text" placeholder="Ej: E3-01, E3-02"
+            style="width:100%;box-sizing:border-box;padding:7px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg2);color:var(--fg);font-size:.85rem">
+        </div>
+      </div>
+      <div style="margin-top:12px;display:flex;align-items:center;gap:10px">
+        <button class="btn btn-primary" onclick="addExtraUser()" style="font-size:.85rem">➕ Añadir usuario</button>
+        <span id="nu-error" style="color:#DC2626;font-size:.8rem;display:none"></span>
+      </div>
+      <p style="font-size:.73rem;color:var(--muted);margin:10px 0 0">
+        Los usuarios añadidos aquí se guardan en este navegador. Para que sean permanentes, actualiza el array <code>USUARIOS</code> en <code>js/data.js</code>.
+      </p>
+    </div>`;
+}
+
+function restablecerUsuarios() {
+  if (!confirm('¿Restablecer la lista de usuarios al estado original?\n\nSe eliminarán los usuarios añadidos y se reactivarán los desactivados.')) return;
+  localStorage.removeItem(LS_USERS_EXTRA);
+  localStorage.removeItem(LS_USERS_DISABLED);
+  toast('Lista de usuarios restablecida al estado original', 'success');
+  navigate('config', 'usuarios');
 }
 
 function configParametrosHTML() {
@@ -2876,57 +2980,98 @@ function submitLogin() {
 function refreshSidebarAuth() {
   const s = getSession();
   const admin = s?.rol === 'admin';
-  const resp  = s?.rol === 'responsable';
 
-  // Sección "Mi cuenta"
-  const secPersonal = document.getElementById('sb-sec-personal');
-  const liMiPanel   = document.getElementById('sb-li-mi-panel');
-  const liAdmin     = document.getElementById('sb-li-admin');
-  const liLoginOut  = document.getElementById('sb-li-loginout');
-  if (secPersonal) secPersonal.style.display = s ? '' : 'none';
-  if (liMiPanel)   liMiPanel.style.display   = resp  ? '' : 'none';
-  if (liAdmin)     liAdmin.style.display     = admin ? '' : 'none';
+  const liConfig   = document.getElementById('sb-li-config');
+  const liMiPanel  = document.getElementById('sb-li-mi-panel');
+  const liLoginOut = document.getElementById('sb-li-loginout');
+
+  if (liConfig)  liConfig.style.display  = admin ? '' : 'none';
+  if (liMiPanel) liMiPanel.style.display = s ? '' : 'none';
   if (liLoginOut) {
     liLoginOut.innerHTML = s
       ? `<a href="#" onclick="sessionLogout();return false"><span class="sb-icon">🔒</span><span>Cerrar sesión (${s.nombre.split(' ')[0]})</span></a>`
       : `<a href="#" onclick="openLoginModal();return false"><span class="sb-icon">🔑</span><span>Iniciar sesión</span></a>`;
   }
-
-  // Sección "Administración" — ocultar para responsables
-  // Usamos data-view para no depender de IDs que pueden estar cacheados
-  const adminViews = ['actualizar', 'snapshots', 'config'];
-  adminViews.forEach(v => {
-    const a = document.querySelector(`#sidebar a[data-view="${v}"], aside a[data-view="${v}"]`);
-    const li = a?.closest('li');
-    if (li) li.style.display = resp ? 'none' : '';
-  });
-
-  // Ocultar también por ID (nuevo HTML) y por texto (HTML antiguo cacheado)
-  ['sb-li-actualizar','sb-li-historico','sb-li-config'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.style.display = resp ? 'none' : '';
-  });
-
-  // Cabecera y ul de la sección Administración
-  const sbSecAdmin = document.getElementById('sb-sec-admin');
-  const sbUlAdmin  = document.getElementById('sb-ul-admin');
-  if (sbSecAdmin) sbSecAdmin.style.display = resp ? 'none' : '';
-  if (sbUlAdmin)  sbUlAdmin.style.display  = resp ? 'none' : '';
-
-  // Fallback: buscar la cabecera por texto si aún no tiene ID
-  if (!sbSecAdmin) {
-    document.querySelectorAll('.sb-section').forEach(el => {
-      if (el.textContent.trim() === 'Administración') el.style.display = resp ? 'none' : '';
-    });
-  }
 }
 
 // ═══ MI PANEL (vista personal del responsable) ═══════════════════
+function renderMiPanelTab(tab) { viewTab.miPanel = tab; renderMiPanel(); }
+
 async function renderMiPanel() {
   const el = document.getElementById('v-mi-panel-inner');
   if (!el) return;
   const s = getSession();
   if (!s) { el.innerHTML = '<p>No has iniciado sesión.</p>'; return; }
+
+  const cur = viewTab.miPanel;
+  const miPanelTabs = `<div class="vtabs" role="tablist">
+    <button class="vtab${cur==='indicadores'?' active':''}" onclick="renderMiPanelTab('indicadores')">Mis indicadores</button>
+    <button class="vtab${cur==='prioridades'?' active':''}" onclick="renderMiPanelTab('prioridades')">Prioridades</button>
+    <button class="vtab${cur==='tareas'?' active':''}" onclick="renderMiPanelTab('tareas')">Tareas y decisiones</button>
+  </div>`;
+
+  if (viewTab.miPanel === 'prioridades') {
+    const t = statusThresholds();
+    const urgent = DATA.filter(i => getStatus(i) === 'critical').map(i => ({ i, pct: Math.round(calcProg(i)) }));
+    const risk   = DATA.filter(i => getStatus(i) === 'at_risk').map(i => ({ i, pct: Math.round(calcProg(i)) }));
+    const ach    = DATA.filter(i => getStatus(i) === 'achieved');
+    const renderGroup = (title, color, items, emptyMsg) => {
+      if (!items.length) return `<div style="margin-bottom:1rem"><strong style="color:${color}">${title} (0)</strong><div style="font-size:.82rem;color:var(--muted);padding:.4rem 0">${emptyMsg}</div></div>`;
+      return `<div style="margin-bottom:1.5rem">
+        <strong style="color:${color}">${title} (${items.length})</strong>
+        <div style="margin-top:.5rem;display:flex;flex-direction:column;gap:.4rem">
+          ${items.map(({ i, pct }) => `<div style="display:flex;align-items:center;gap:.6rem;padding:.5rem .75rem;background:var(--surface-alt);border-radius:6px;font-size:.83rem">
+            <span class="ind-link" onclick="openFicha('${i.id}')" style="font-weight:600;color:var(--accent);cursor:pointer;min-width:52px">${i.id}</span>
+            <span style="flex:1">${i.nombre}</span>
+            <span style="font-weight:600;color:${color}">${pct}%</span>
+            ${canEditIndicador(i.id) ? `<button class="btn btn-primary btn-sm" onclick="openFicha('${i.id}','actualizar')">Actualizar</button>` : ''}
+          </div>`).join('')}
+        </div>
+      </div>`;
+    };
+    el.innerHTML = `<div class="section-gap">${miPanelTabs}
+      <div class="card card-p" style="margin-top:0">
+        <div class="card-header-title" style="margin-bottom:1rem">Estado de los indicadores por prioridad</div>
+        ${renderGroup('Atención urgente', '#DC2626', urgent, 'Ningún indicador en estado crítico.')}
+        ${renderGroup('En riesgo', '#D97706', risk, 'Ningún indicador en riesgo.')}
+        ${ach.length ? `<div><strong style="color:#059669">Objetivos logrados (${ach.length})</strong><div style="font-size:.82rem;color:var(--muted);padding:.4rem 0">${ach.map(i=>`${i.id} · ${i.nombre}`).join(' · ')}</div></div>` : ''}
+      </div>
+    </div>`;
+    return;
+  }
+
+  if (viewTab.miPanel === 'tareas') {
+    const tasks = loadTasks().sort((a, b) => (a.fechaLimite || '').localeCompare(b.fechaLimite || ''));
+    const decisions = loadDecisions().sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
+    const hoy = new Date();
+    const taskRow = t => {
+      const vencida = t.fechaLimite && new Date(t.fechaLimite) < hoy && t.estado !== 'completada';
+      return `<tr>
+        <td>${esc(t.titulo || '(sin título)')}</td>
+        <td style="font-size:.8rem;color:var(--muted)">${esc(t.indicadorId || '—')}</td>
+        <td style="font-size:.8rem;color:var(--muted)">${esc(t.responsable || '—')}</td>
+        <td style="white-space:nowrap;font-size:.8rem;color:${vencida ? '#DC2626' : 'var(--muted)'}">${t.fechaLimite || '—'}</td>
+        <td><span class="badge ${t.estado === 'completada' ? 'badge-achieved' : t.estado === 'en_progreso' ? 'badge-updated' : 'badge-at_risk'}">${t.estado === 'completada' ? 'Completada' : t.estado === 'en_progreso' ? 'En progreso' : 'Pendiente'}</span></td>
+      </tr>`;
+    };
+    const decRow = d => `<tr>
+      <td>${esc(d.decision || d.problema || '(sin título)')}</td>
+      <td style="font-size:.8rem;color:var(--muted)">${esc(d.responsable || '—')}</td>
+      <td style="white-space:nowrap;font-size:.8rem;color:var(--muted)">${d.fecha || '—'}</td>
+      <td><span class="badge ${d.estado === 'resuelta' ? 'badge-achieved' : d.estado === 'en_proceso' ? 'badge-updated' : 'badge-critical'}">${d.estado === 'resuelta' ? 'Resuelta' : d.estado === 'en_proceso' ? 'En proceso' : 'Abierta'}</span></td>
+    </tr>`;
+    el.innerHTML = `<div class="section-gap">${miPanelTabs}
+      <div class="card card-p" style="margin-top:0">
+        <div class="card-header-title" style="margin-bottom:.75rem">Tareas (${tasks.length})</div>
+        ${tasks.length ? `<table class="data-table"><thead><tr><th>Tarea</th><th>Indicador</th><th>Responsable</th><th>Fecha límite</th><th>Estado</th></tr></thead><tbody>${tasks.map(taskRow).join('')}</tbody></table>` : `<div style="color:var(--muted);font-size:.85rem">No hay tareas registradas.</div>`}
+      </div>
+      <div class="card card-p">
+        <div class="card-header-title" style="margin-bottom:.75rem">Decisiones (${decisions.length})</div>
+        ${decisions.length ? `<table class="data-table"><thead><tr><th>Decisión</th><th>Responsable</th><th>Fecha</th><th>Estado</th></tr></thead><tbody>${decisions.map(decRow).join('')}</tbody></table>` : `<div style="color:var(--muted);font-size:.85rem">No hay decisiones registradas.</div>`}
+      </div>
+    </div>`;
+    return;
+  }
 
   // Cargar notificaciones desde GitHub (o caché local)
   let notificaciones = [];
@@ -2970,7 +3115,7 @@ async function renderMiPanel() {
       <td>${ind.nombre}</td>
       <td><span class="badge ${estadoCls}">${estadoBadge}</span></td>
       <td>${upd?.fecha ?? '—'}</td>
-      <td><button class="btn btn-sm btn-primary" onclick="navigate('actualizar')">Actualizar</button></td>
+      <td><button class="btn btn-sm btn-primary" onclick="openFicha('${ind.id}','actualizar')">Actualizar</button></td>
     </tr>`;
   });
 
@@ -2978,7 +3123,7 @@ async function renderMiPanel() {
   const nProximos = misInds.filter(i => { const u=updates[i.id]; const p=PER_DAYS[i.per]||180; const r=p-diasDesde(u?.fecha); return r>0&&r<=7; }).length;
   const nOk       = misInds.length - nVencidos - nProximos;
 
-  el.innerHTML = `
+  el.innerHTML = `<div class="section-gap">${miPanelTabs}
     <div style="display:flex;align-items:center;gap:14px;padding:16px;background:var(--surface-alt);border-radius:10px;margin-bottom:20px">
       <div style="width:48px;height:48px;border-radius:50%;background:var(--accent);display:flex;align-items:center;justify-content:center;color:white;font-size:18px;font-weight:600;flex-shrink:0">
         ${s.nombre.split(' ').map(w=>w[0]).join('').slice(0,2)}
@@ -3022,7 +3167,8 @@ async function renderMiPanel() {
             </div>`;
           }).join('')
       }
-    </div>`;
+    </div>
+  </div>`;
 }
 
 // ═══ ADMINISTRACIÓN: gestión de usuarios ═════════════════════════
@@ -3138,7 +3284,7 @@ function eliminarUsuario(email, nombre, tipo) {
   }
 
   toast(`Acceso de ${nombre} eliminado.`, 'success');
-  renderAdmin('usuarios');
+  navigate('config', 'usuarios');
 }
 
 function addExtraUser() {
@@ -3167,7 +3313,7 @@ function addExtraUser() {
 
   if (errEl) errEl.style.display = 'none';
   toast(`Usuario ${nombre} añadido correctamente. PIN: ${pin}`, 'success');
-  renderAdmin('usuarios');
+  navigate('config', 'usuarios');
 }
 
 function openPATModal() {
