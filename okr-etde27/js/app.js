@@ -22,7 +22,6 @@ const VIEW_ALIASES = {
   config_metodologia: ['config', 'parametros'],
   informe:     ['comite', null],
   evolucion:   ['indicadores', null],
-  actualizar:  ['indicadores', null],
   snapshots:   ['dashboard', null],
   admin:       ['config', 'usuarios'],
   metodologia: ['dashboard', null]
@@ -70,7 +69,6 @@ function navigate(view, tab) {
       case 'config':      renderConfig();      break;
       case 'metodologia': /* contenido estático, no requiere render */ break;
       case 'mi-panel':  renderMiPanel();  break;
-      case 'admin':     renderAdmin();    break;
     }
   } catch (e) {
     console.error('Error al renderizar la vista', view, e);
