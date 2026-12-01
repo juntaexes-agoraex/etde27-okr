@@ -1069,13 +1069,10 @@ const GH = {
 };
 
 // ── SESIÓN DE USUARIO ────────────────────────────────────────────
-// Los usuarios y sus PINs se definen aquí. Para añadir/modificar usuarios,
-// edita este array y sube los cambios al repositorio.
+// Usuario admin de arranque. Los demás usuarios se añaden desde
+// Configuración → Usuarios sin necesidad de editar código.
 const USUARIOS = [
-  { nombre: 'Sergio García',  email: 'sergio.garcia.satli@accenture.com', pin: 'ETDE27SG', rol: 'admin',       indicadores: [] },
-  { nombre: 'Abel Contreras', email: 'abel.contreras@juntaex.es',         pin: 'ETDE27AC', rol: 'responsable', indicadores: ['E1-01'] },
-  { nombre: 'Carlos Expósito',email: 'carlos.exposito@juntaex.es',        pin: 'ETDE27CE', rol: 'responsable', indicadores: ['E1-05', 'E2-05'] },
-  { nombre: 'Dominga Galán',  email: 'dominga.galan@juntaex.es',          pin: 'ETDE27DG', rol: 'responsable', indicadores: ['E1-07'] },
+  { nombre: 'Administrador', email: 'admin@etde27.es', pin: 'ETDE27', rol: 'admin', indicadores: [] },
 ];
 
 // Usuarios adicionales creados desde el panel de admin (se suman a USUARIOS)
