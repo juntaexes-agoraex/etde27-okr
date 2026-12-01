@@ -3347,7 +3347,7 @@ function openPATModal() {
           ghSavePat(v);
           document.getElementById('pat-modal-overlay').remove();
           toast('Token guardado correctamente en este navegador.', 'success');
-          renderAdmin('usuarios');
+          navigate('config', 'usuarios');
         ">Guardar token</button>
       </div>
     </div>`;

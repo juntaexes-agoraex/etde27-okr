@@ -1,4 +1,4 @@
-const CACHE = 'etde27-okr-v3';
+const CACHE = 'etde27-okr-v4';
 
 // Solo cacheamos assets estáticos que no cambian (imágenes, Chart.js)
 const STATIC = [
